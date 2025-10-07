@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>AirPlug – WOs (Final)</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+html,body,#map{height:100%;margin:0}
+body{font-family:Inter,system-ui,-apple-system,Roboto,Arial;color:#111}
+#map{position:fixed;inset:0}
+#panel{position:fixed;left:12px;top:12px;width:370px;max-height:calc(100% - 24px);overflow:auto;background:#fff;border-radius:10px;padding:12px;box-shadow:0 8px 30px rgba(2,6,23,0.12);z-index:1400}
+h2{margin:2px 0 8px;font-size:16px;color:#0b66d1}
+input,select,button,textarea{font-size:13px;padding:8px;border-radius:8px;border:1px solid #e6e9ef;width:100%;-webkit-appearance:none}
+input[type="date"]{min-height:38px}
+input[readonly]{background:#f3f4f6}
+.row{display:flex;gap:8px}
+button{background:#0b66d1;color:#fff;border:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.ghost{background:transparent;color:#0b66d1;border:1px solid #dbeafe}
+.small{width:48%}
+.wo-item{border-left:6px solid transparent;padding:8px;border-radius:8px;margin-bottom:8px;background:#fbfdff;cursor:pointer}
+.wo-head{display:flex;align-items:center;justify-content:space-between}
+.wo-title{font-weight:600}
+.wo-meta{font-size:12px;color:#555;margin-top:2px}
+.wo-content{margin-top:6px;padding:6px;background:#fff;border-radius:8px;box-shadow:inset 0 1px 0 rgba(0,0,0,0.05)}
+.pin-line{display:flex;justify-content:space-between;align-items:center;padding:6px;margin-bottom:4px;border-radius:6px;background:#f6f8fb;font-size:13px}
+.muted{color:#6b7280;font-size:12px}
+#modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:2200;padding:12px}
+.modal-card{width:92%;max-width:420px;background:#fff;padding:12px;border-radius:10px;max-height:90vh;overflow-y:auto}
+label{font-size:12px;color:#374151;margin-top:6px;display:block}
+.danger{background:#ef4444}
+.search-info{margin-top:8px;font-size:13px}
+footer{margin-top:8px;font-size:12px;color:#9aa3b2}
+.wo-field{margin-top:6px}
+
+@media(max-width:768px){
+#panel{left:8px;top:8px;right:8px;width:auto;max-height:calc(100% - 16px);font-size:14px}
+h2{font-size:15px}
+input,select,button,textarea{font-size:14px;padding:10px}
+.row{flex-wrap:wrap}
+.row button,.row input{min-width:48%}
+.wo-item{padding:10px}
+.wo-meta{font-size:11px}
+.pin-line{flex-direction:column;align-items:flex-start;gap:8px}
+.pin-line button{width:100%;margin-top:4px}
+.modal-card{width:100%;max-width:100%;padding:16px}
+}
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+<div id="panel">
+  <div class="row" style="margin-bottom:8px;align-items:center">
+    <h2 style="margin:0;flex:1">AirPlug – Flotech Enviromental</h2>
+    <button id="btnLang" class="ghost" style="width:auto;padding:6px 12px;font-size:12px">EN</button>
+  </div>
+
+  <div class="row">
+    <input id="search" placeholder="Buscar dirección o 'lat,lng' exacto"/>
+    <button id="btnSearch" class="ghost small">🔎</button>
+  </div>
+  <div class="row" style="margin-top:8px">
+    <button id="btnGeolocate" class="ghost">📍 Mi ubicación</button>
+  </div>
+  <div id="searchInfo" class="search-info">—</div>
+
+  <div class="row" style="margin-top:8px">
+    <input id="activeWO" placeholder="WO activa (opcional)" />
+    <button id="btnCreatePin">📍 Crear pin aquí</button>
+  </div>
+
+  <div class="row" style="margin-top:8px">
+    <button id="btnNewWO" class="ghost small">+ WO</button>
+    <button id="btnClearWO" class="ghost small">Quitar</button>
+  </div>
+
+  <hr style="margin:10px 0"/>
+  <div id="woList"></div>
+
+  <hr/>
+  <div class="muted">Click en el mapa o en el botón para agregar un pin.</div>
+  <footer>Optimizado • Multi-acordeón • Satélite • Job Site Info</footer>
+</div>
+
+<div id="modal">
+  <div class="modal-card">
+    <strong id="modalTitle">Nuevo Pin</strong>
+    <div class="muted" id="modalCoords">—</div>
+
+    <label>Ubicación</label>
+    <input id="modalPlaceName" readonly />
+
+    <label>WO</label>
+    <select id="modalWOselect" onchange="updateWOFieldsVisibility()"></select>
+    <input id="modalWOnew" placeholder="O escribir nueva WO..." oninput="updateWOFieldsVisibility()" />
+
+    <div class="wo-field" id="woFieldDate">
+      <label>Fecha del Job Site</label>
+      <input type="date" id="modalWOdate" />
+    </div>
+
+    <div class="wo-field" id="woFieldSite">
+      <label>Job Site</label>
+      <input id="modalWOsite" placeholder="Nombre del sitio" />
+    </div>
+
+    <div class="wo-field" id="woFieldLeader">
+      <label>Team Leader</label>
+      <input id="modalWOleader" placeholder="Nombre del líder" />
+    </div>
+
+    <label>Tamaño</label>
+    <select id="modalSize">
+      <option>12-24</option><option>15-32</option><option>18-36</option><option>24-48</option><option>24-60</option>
+    </select>
+
+    <label>Tipo</label>
+    <select id="modalType">
+      <option>Regular</option>
+      <option>Flow Through</option>
+    </select>
+
+    <label>Comentarios</label>
+    <textarea id="modalComments" rows="2"></textarea>
+
+    <div class="row" style="margin-top:10px">
+      <button id="savePin">Guardar</button>
+      <button id="cancelPin" class="ghost">Cancelar</button>
+      <button id="deletePin" class="danger" style="display:none">Eliminar</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const LS_KEYS=['ap_wo_v2','ap_wo'];
+let LSKEY=LS_KEYS.find(k=>localStorage.getItem(k))||'ap_wo_v2';
+let WOs; try{WOs=JSON.parse(localStorage.getItem(LSKEY)||'[]');if(!Array.isArray(WOs))WOs=[];}catch{WOs=[];}
+const saveLS=()=>localStorage.setItem(LSKEY,JSON.stringify(WOs));
+const $=id=>document.getElementById(id);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const colorFor=s=>`hsl(${Math.abs([...s].reduce((a,c)=>a+c.charCodeAt(0),0))%360} 80% 45%)`;
+
+const map=L.map('map').setView([20,0],2);
+const calle=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:22});
+const satelital=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:22});
+calle.addTo(map);
+L.control.layers({"🗺️ Calle":calle,"🛰️ Satélite":satelital},{},{position:'topright'}).addTo(map);
+
+const markers={}, openWO={}, search=$('search'), btnSearch=$('btnSearch'), searchInfo=$('searchInfo');
+const btnGeolocate=$('btnGeolocate'), btnLang=$('btnLang');
+const activeWO=$('activeWO'), btnCreatePin=$('btnCreatePin'), btnNewWO=$('btnNewWO'), btnClearWO=$('btnClearWO');
+const woList=$('woList'), modal=$('modal'), modalTitle=$('modalTitle'), modalCoords=$('modalCoords');
+const modalPlaceName=$('modalPlaceName'), modalWOselect=$('modalWOselect'), modalWOnew=$('modalWOnew');
+const modalWOdate=$('modalWOdate'), modalWOsite=$('modalWOsite'), modalWOleader=$('modalWOleader');
+const modalSize=$('modalSize'), modalType=$('modalType'), modalComments=$('modalComments');
+const savePinBtn=$('savePin'), cancelPinBtn=$('cancelPin'), deletePinBtn=$('deletePin');
+let current=null, editing=null;
+
+let lang='es';
+const T={
+  es:{
+    search:'Buscar dirección o \'lat,lng\' exacto',
+    myLocation:'📍 Mi ubicación',
+    locating:'📍 Localizando...',
+    activeWO:'WO activa (opcional)',
+    createPin:'📍 Crear pin aquí',
+    newWO:'+ WO',
+    remove:'Quitar',
+    noWOs:'No hay WOs.',
+    newPin:'Nuevo Pin',
+    editPin:'Editar Pin',
+    location:'Ubicación',
+    selectWO:'-- seleccionar --',
+    orNewWO:'O escribir nueva WO...',
+    jobSiteDate:'Fecha del Job Site',
+    jobSite:'Job Site',
+    siteName:'Nombre del sitio',
+    teamLeader:'Team Leader',
+    leaderName:'Nombre del líder',
+    size:'Tamaño',
+    type:'Tipo',
+    comments:'Comentarios',
+    save:'Guardar',
+    cancel:'Cancelar',
+    delete:'Eliminar',
+    searching:'Buscando...',
+    notFound:'No encontrado.',
+    yourLocation:'Tu ubicación',
+    currentLocation:'📍 Tu ubicación actual',
+    geoError:'Error al obtener ubicación',
+    permissionDenied:'Permiso denegado. Activa la ubicación en tu navegador.',
+    locationUnavailable:'Ubicación no disponible.',
+    timeout:'Tiempo de espera agotado.',
+    noGeoSupport:'Tu navegador no soporta geolocalización',
+    selectOrCreate:'Selecciona o crea una WO.',
+    noLocation:'Sin ubicación.',
+    promptNewWO:'Nueva WO:',
+    alreadyExists:'Ya existe',
+    mapClick:'Click en el mapa o en el botón para agregar un pin.',
+    footer:'Optimizado • Multi-acordeón • Satélite • Job Site Info'
+  },
+  en:{
+    search:'Search address or exact \'lat,lng\'',
+    myLocation:'📍 My Location',
+    locating:'📍 Locating...',
+    activeWO:'Active WO (optional)',
+    createPin:'📍 Create pin here',
+    newWO:'+ WO',
+    remove:'Clear',
+    noWOs:'No WOs.',
+    newPin:'New Pin',
+    editPin:'Edit Pin',
+    location:'Location',
+    selectWO:'-- select --',
+    orNewWO:'Or write new WO...',
+    jobSiteDate:'Job Site Date',
+    jobSite:'Job Site',
+    siteName:'Site name',
+    teamLeader:'Team Leader',
+    leaderName:'Leader name',
+    size:'Size',
+    type:'Type',
+    comments:'Comments',
+    save:'Save',
+    cancel:'Cancel',
+    delete:'Delete',
+    searching:'Searching...',
+    notFound:'Not found.',
+    yourLocation:'Your location',
+    currentLocation:'📍 Your current location',
+    geoError:'Error getting location',
+    permissionDenied:'Permission denied. Enable location in your browser.',
+    locationUnavailable:'Location unavailable.',
+    timeout:'Timeout expired.',
+    noGeoSupport:'Your browser does not support geolocation',
+    selectOrCreate:'Select or create a WO.',
+    noLocation:'No location.',
+    promptNewWO:'New WO:',
+    alreadyExists:'Already exists',
+    mapClick:'Click on the map or button to add a pin.',
+    footer:'Optimized • Multi-accordion • Satellite • Job Site Info'
+  }
+};
+
+function t(key){return T[lang][key]||key;}
+
+function updateLanguage(){
+  btnLang.textContent=lang==='es'?'EN':'ES';
+  search.placeholder=t('search');
+  btnGeolocate.textContent=t('myLocation');
+  activeWO.placeholder=t('activeWO');
+  btnCreatePin.textContent=t('createPin');
+  btnNewWO.textContent=t('newWO');
+  btnClearWO.textContent=t('remove');
+  modalWOnew.placeholder=t('orNewWO');
+  document.querySelectorAll('label')[0].textContent=t('location');
+  document.querySelectorAll('label')[1].textContent='WO';
+  document.querySelectorAll('label')[2].textContent=t('jobSiteDate');
+  document.querySelectorAll('label')[3].textContent=t('jobSite');
+  document.querySelectorAll('label')[4].textContent=t('teamLeader');
+  document.querySelectorAll('label')[5].textContent=t('size');
+  document.querySelectorAll('label')[6].textContent=t('type');
+  document.querySelectorAll('label')[7].textContent=t('comments');
+  modalWOsite.placeholder=t('siteName');
+  modalWOleader.placeholder=t('leaderName');
+  savePinBtn.textContent=t('save');
+  cancelPinBtn.textContent=t('cancel');
+  deletePinBtn.textContent=t('delete');
+  document.querySelector('.muted').textContent=t('mapClick');
+  document.querySelector('footer').textContent=t('footer');
+  render();
+updateLanguage();
+}
+
+btnLang.onclick=()=>{
+  lang=lang==='es'?'en':'es';
+  updateLanguage();
+};
+
+function rebuildMarkers(){
+  for(const id in markers) map.removeLayer(markers[id]);
+  for(const wo of WOs){
+    const c=colorFor(wo.name);
+    for(const p of wo.pins){
+      const popupContent=`
+        <div style="font-family:system-ui;min-width:200px">
+          <strong style="color:${c};font-size:14px">${wo.name}</strong><br>
+          <div style="margin-top:6px;padding:6px;background:#f9fafb;border-radius:4px">
+            <div style="font-size:13px"><strong>📏 Tamaño:</strong> ${p.size}</div>
+            <div style="font-size:13px"><strong>🔧 Tipo:</strong> ${p.type}</div>
+            ${p.comments?`<div style="font-size:12px;margin-top:4px;color:#6b7280"><strong>💬 Comentarios:</strong><br>${p.comments}</div>`:''}
+          </div>
+          <div style="margin-top:6px;font-size:11px;color:#9ca3af">
+            📍 ${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}<br>
+            ${p.place_name?`📌 ${p.place_name}`:''}
+          </div>
+          ${wo.date||wo.site||wo.leader?`<div style="margin-top:6px;padding-top:6px;border-top:1px solid #e5e7eb;font-size:11px;color:#6b7280">
+            ${wo.date?`📅 ${wo.date}<br>`:''}
+            ${wo.site?`🏢 ${wo.site}<br>`:''}
+            ${wo.leader?`👷 ${wo.leader}`:''}
+          </div>`:''}
+        </div>
+      `;
+      const m=L.circleMarker([p.lat,p.lng],{radius:7,fillColor:c,fillOpacity:0.95,color:'#fff',weight:2})
+        .addTo(map)
+        .bindPopup(popupContent)
+        .on('click',()=>openEditModal(wo.id,p.id))
+        .on('mouseover',function(){this.openPopup();})
+        .on('mouseout',function(){this.closePopup();});
+      markers[p.id]=m;
+    }
+  }
+}
+
+function render(){
+  woList.innerHTML='';
+  if(!WOs.length){woList.innerHTML=`<div class="muted">${t('noWOs')}</div>`;rebuildMarkers();return;}
+  for(const wo of WOs){
+    const item=document.createElement('div');item.className='wo-item';item.style.borderLeftColor=colorFor(wo.name);
+    const head=document.createElement('div');head.className='wo-head';
+    head.innerHTML=`<div><div class='wo-title'>${wo.name}</div><div class='wo-meta'>📅 ${wo.date||'-'} | 📍 ${wo.site||'-'} | 👷 ${wo.leader||'-'}</div></div>`;
+    const btn=document.createElement('button');btn.textContent=openWO[wo.id]?'⬆':'⬇';btn.className='small';
+    btn.onclick=e=>{e.stopPropagation();openWO[wo.id]=!openWO[wo.id];render();};
+    head.appendChild(btn);item.appendChild(head);
+
+    if(openWO[wo.id]){
+      const cont=document.createElement('div');cont.className='wo-content';
+      for(const p of wo.pins){
+        const line=document.createElement('div');line.className='pin-line';
+        line.innerHTML=`<div><strong>${p.type}</strong> ${p.size}<br><span class='muted'>${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}</span><br><span class='muted'>${p.comments||''}</span></div>`;
+        const edit=document.createElement('button');edit.className='ghost small';edit.textContent='✏️';edit.onclick=()=>openEditModal(wo.id,p.id);
+        line.onclick=e=>{
+          if(e.target===edit)return;
+          map.setView([p.lat,p.lng],20,{animate:true});
+          const mk=markers[p.id];
+          if(mk) mk.bindPopup(`<strong>${wo.name}</strong><br>${p.place_name||wo.site||''}`).openPopup();
+        };
+        line.appendChild(edit);cont.appendChild(line);
+      }
+      item.appendChild(cont);
+    }
+    item.onclick=()=>{openWO[wo.id]=!openWO[wo.id];render();};
+    woList.appendChild(item);
+  }
+  rebuildMarkers();
+}
+
+map.on('click',e=>{
+  current={lat:e.latlng.lat,lng:e.latlng.lng,display_name:`${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`};
+  openCreateModal(current);
+});
+
+async function geocode(q){
+  q=q.trim();
+  const m=q.match(/^\s*([+-]?\d+(\.\d+)?)\s*,\s*([+-]?\d+(\.\d+)?)\s*$/);
+  if(m){
+    const lat=+m[1],lng=+m[3];
+    try{const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+      const j=await r.json();return{lat,lng,display_name:j.display_name||`${lat},${lng}`};}
+    catch{return{lat,lng,display_name:`${lat},${lng}`};}
+  }
+  try{
+    const r=await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&limit=1`);
+    const j=await r.json();if(!j[0])return null;
+    return{lat:+j[0].lat,lng:+j[0].lon,display_name:j[0].display_name};
+  }catch{return null;}
+}
+
+async function doSearch(){
+  const q=search.value.trim();if(!q)return;
+  searchInfo.textContent=t('searching');
+  const res=await geocode(q);
+  if(!res){searchInfo.textContent=t('notFound');return;}
+  current=res;map.setView([res.lat,res.lng],19);
+  if(window.tempM)map.removeLayer(window.tempM);
+  window.tempM=L.marker([res.lat,res.lng]).addTo(map).bindPopup(res.display_name).openPopup();
+  searchInfo.innerHTML=`<strong>${res.display_name}</strong><br><span class='muted'>${res.lat.toFixed(6)}, ${res.lng.toFixed(6)}</span>`;
+}
+btnSearch.onclick=doSearch;search.onkeydown=e=>{if(e.key==='Enter')doSearch();};
+
+btnGeolocate.onclick=()=>{
+  if(!navigator.geolocation){
+    alert(t('noGeoSupport'));
+    return;
+  }
+  searchInfo.textContent=t('searching');
+  btnGeolocate.disabled=true;
+  btnGeolocate.textContent=t('locating');
+  
+  navigator.geolocation.getCurrentPosition(
+    async pos=>{
+      const lat=pos.coords.latitude;
+      const lng=pos.coords.longitude;
+      
+      try{
+        const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+        const j=await r.json();
+        current={lat,lng,display_name:j.display_name||`${lat.toFixed(5)}, ${lng.toFixed(5)}`};
+      }catch{
+        current={lat,lng,display_name:`${lat.toFixed(5)}, ${lng.toFixed(5)}`};
+      }
+      
+      map.setView([lat,lng],20);
+      if(window.tempM)map.removeLayer(window.tempM);
+      window.tempM=L.marker([lat,lng]).addTo(map).bindPopup(t('currentLocation')).openPopup();
+      searchInfo.innerHTML=`<strong>${t('yourLocation')}:</strong><br>${current.display_name}<br><span class='muted'>${lat.toFixed(6)}, ${lng.toFixed(6)}</span>`;
+      btnGeolocate.disabled=false;
+      btnGeolocate.textContent=t('myLocation');
+    },
+    error=>{
+      let msg=t('geoError');
+      if(error.code===1)msg=t('permissionDenied');
+      else if(error.code===2)msg=t('locationUnavailable');
+      else if(error.code===3)msg=t('timeout');
+      searchInfo.textContent=msg;
+      btnGeolocate.disabled=false;
+      btnGeolocate.textContent=t('myLocation');
+    },
+    {enableHighAccuracy:true,timeout:10000,maximumAge:0}
+  );
+};
+
+function populateWOSelect(){
+  modalWOselect.innerHTML=`<option value="">${t('selectWO')}</option>`;
+  for(const w of WOs){const o=document.createElement('option');o.value=w.id;o.textContent=w.name;modalWOselect.appendChild(o);}
+  const act=activeWO.value.trim();const w=WOs.find(x=>x.name===act);if(w)modalWOselect.value=w.id;else modalWOnew.value=act;
+}
+
+function updateWOFieldsVisibility(){
+  const selectedId=modalWOselect.value;
+  const newWO=modalWOnew.value.trim();
+  const selectedWO=WOs.find(x=>x.id===selectedId);
+  
+  const woFields=document.querySelectorAll('.wo-field');
+  
+  if(selectedWO){
+    woFields.forEach(f=>f.style.display='none');
+    modalWOdate.value=selectedWO.date||'';
+    modalWOsite.value=selectedWO.site||'';
+    modalWOleader.value=selectedWO.leader||'';
+  } else if(newWO){
+    woFields.forEach(f=>f.style.display='block');
+    modalWOdate.value='';modalWOsite.value='';modalWOleader.value='';
+    modalWOdate.readOnly=false;modalWOsite.readOnly=false;modalWOleader.readOnly=false;
+  } else {
+    woFields.forEach(f=>f.style.display='none');
+    modalWOdate.value='';modalWOsite.value='';modalWOleader.value='';
+  }
+}
+
+function openCreateModal(loc){
+  editing=null;
+  modalTitle.textContent=t('newPin');
+  modalCoords.textContent=`${loc.lat.toFixed(6)},${loc.lng.toFixed(6)}`;
+  modalPlaceName.value=loc.display_name;
+  populateWOSelect();
+  
+  modalSize.value='12-24';
+  modalType.value='Regular';
+  modalComments.value='';
+  deletePinBtn.style.display='none';
+  updateWOFieldsVisibility();
+  modal.style.display='flex';
+}
+
+function openEditModal(woId,pinId){
+  const w=WOs.find(x=>x.id===woId);const p=w?.pins.find(x=>x.id===pinId);if(!p)return;
+  editing={woId,pinId};
+  modalTitle.textContent=t('editPin');
+  modalCoords.textContent=`${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+  modalPlaceName.value=p.place_name||`${p.lat},${p.lng}`;
+  populateWOSelect();modalWOselect.value=w.id;modalWOnew.value='';
+  modalWOdate.value=w.date||'';modalWOsite.value=w.site||'';modalWOleader.value=w.leader||'';
+  modalSize.value=p.size;modalType.value=p.type;modalComments.value=p.comments||'';
+  deletePinBtn.style.display='inline-block';
+  updateWOFieldsVisibility();
+  modal.style.display='flex';
+}
+
+savePinBtn.onclick=()=>{
+  let wsel=modalWOselect.value,nw=modalWOnew.value.trim(),tgt;
+  if(wsel)tgt=WOs.find(x=>x.id===wsel);
+  else if(nw){tgt={id:uid(),name:nw,pins:[]};WOs.push(tgt);}
+  else return alert(t('selectOrCreate'));
+
+  if(!tgt.date) tgt.date=modalWOdate.value;
+  if(!tgt.site) tgt.site=modalWOsite.value.trim();
+  if(!tgt.leader) tgt.leader=modalWOleader.value.trim();
+
+  if(editing){
+    const woOld=WOs.find(x=>x.id===editing.woId);
+    const idx=woOld.pins.findIndex(p=>p.id===editing.pinId);
+    if(idx<0)return;
+    const [p]=woOld.pins.splice(idx,1);
+    Object.assign(p,{size:modalSize.value,type:modalType.value,comments:modalComments.value,place_name:modalPlaceName.value});
+    tgt.pins.push(p);
+  }else{
+    if(!current)return alert(t('noLocation'));
+    tgt.pins.push({id:uid(),lat:current.lat,lng:current.lng,size:modalSize.value,type:modalType.value,comments:modalComments.value,place_name:modalPlaceName.value,date:new Date().toISOString().slice(0,10)});
+  }
+  saveLS();modal.style.display='none';render();
+};
+deletePinBtn.onclick=()=>{if(!editing)return;const w=WOs.find(x=>x.id===editing.woId);w.pins=w.pins.filter(p=>p.id!==editing.pinId);saveLS();modal.style.display='none';render();};
+cancelPinBtn.onclick=()=>modal.style.display='none';modal.onclick=e=>{if(e.target===modal)modal.style.display='none';};
+document.onkeydown=e=>{if(e.key==='Escape')modal.style.display='none';};
+
+btnCreatePin.onclick=()=>{if(!current){const c=map.getCenter();current={lat:c.lat,lng:c.lng,display_name:`${c.lat.toFixed(5)},${c.lng.toFixed(5)}`};}openCreateModal(current);};
+btnNewWO.onclick=()=>{const n=prompt(t('promptNewWO'));if(!n)return;if(WOs.some(x=>x.name===n))return alert(t('alreadyExists'));WOs.push({id:uid(),name:n,pins:[]});saveLS();render();};
+btnClearWO.onclick=()=>activeWO.value='';
+
+render();
+</script>
+</body>
+</html>
